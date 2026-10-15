@@ -1,0 +1,8 @@
+build/
+buildinfo.json
+CMakeUserPresets.json
+node_modules/
+.package-json.before-local-install
+artifacts/
+__pycache__/
+*.pyc

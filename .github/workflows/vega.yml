@@ -1,0 +1,204 @@
+name: vega
+
+on:
+  pull_request:
+    paths:
+      - '.github/actions/setup-vega/**'
+      - '.github/workflows/vega.yml'
+      - 'CMakeLists.txt'
+      - 'kepler/**'
+      - 'ReactNativeFastImageVegaExample/**'
+      - 'scripts/build-vega-matrix.js'
+      - 'scripts/vega-config.js'
+      - 'scripts/verify-npm-package.js'
+      - 'scripts/verify-vega-*.js'
+      - 'src/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'react-native.config.js'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vega-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACKAGE_ID: com.example.fastimage.vega
+  VPKG_PATH: ReactNativeFastImageVegaExample/build/x86_64-release/react-native-fast-image-vega-example_x86_64.vpkg
+
+jobs:
+  test:
+    name: Build and test Vega
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.14.0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: Set up Vega SDK and VVD
+        uses: ./.github/actions/setup-vega
+        with:
+          with-vvd: 'true'
+
+      - name: Install project and Appium dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          bun install --frozen-lockfile
+          npm install --global appium@2.4.1
+          appium driver install \
+            --source=npm \
+            @amazon-devices/appium-kepler-driver@3.30.0
+          appium driver list --installed
+
+      - name: Start virtual display
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          nohup Xvfb :99 \
+            -screen 0 1920x1080x24 \
+            -nolisten tcp \
+            -ac \
+            +extension GLX \
+            +render \
+            -noreset \
+            > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/xvfb.pid"
+
+          for attempt in $(seq 1 30); do
+            if [[ -S /tmp/.X11-unix/X99 ]]; then
+              break
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/xvfb.pid")" 2>/dev/null; then
+              cat "$RUNNER_TEMP/xvfb.log"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          test -S /tmp/.X11-unix/X99
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      - name: Start VVD
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! vega virtual-device start \
+            --gui \
+            --timeout=240 \
+            --display-res=1920,1080 \
+            > "$RUNNER_TEMP/vvd-start.log" 2>&1; then
+            cat "$RUNNER_TEMP/vvd-start.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/vvd-start.log"
+
+          serial=""
+          for attempt in $(seq 1 48); do
+            devices="$(vega exec vda devices 2>&1 || true)"
+            printf 'Waiting for VDA (%s/48)\n%s\n' "$attempt" "$devices"
+            serial="$(
+              awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" {
+                print $1
+                exit
+              }' <<< "$devices"
+            )"
+            if [[ -n "$serial" ]]; then
+              break
+            fi
+            sleep 5
+          done
+
+          if [[ -z "$serial" ]]; then
+            echo "::error::VVD did not become visible to VDA within 240 seconds."
+            exit 1
+          fi
+
+          stable_checks=0
+          for attempt in $(seq 1 48); do
+            if vega exec vda -s "$serial" \
+              shell vlcm list >/dev/null 2>&1; then
+              stable_checks=$((stable_checks + 1))
+              if (( stable_checks == 3 )); then
+                echo "VDA_SERIAL=$serial" >> "$GITHUB_ENV"
+                exit 0
+              fi
+            else
+              stable_checks=0
+            fi
+            sleep 5
+          done
+
+          echo "::error::VDA did not remain stable after boot."
+          exit 1
+
+      - name: Build and run Vega regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          bun run build:package
+          node scripts/verify-vega-javascript.js
+          node scripts/build-vega-matrix.js
+          node scripts/verify-npm-package.js
+          npm --prefix ReactNativeFastImageVegaExample \
+            run verify:e2e:x86_64
+          test -s "$VPKG_PATH"
+
+      - name: Print diagnostics and stop VVD
+        if: always()
+        shell: bash
+        run: |
+          set +e
+
+          if [[ -n "${VDA_SERIAL:-}" ]]; then
+            vega exec vda -s "$VDA_SERIAL" \
+              shell vlcm list 2>&1
+            vega exec vda -s "$VDA_SERIAL" \
+              shell vlcm crash-history --limit 10 2>&1
+            vega exec vda -s "$VDA_SERIAL" \
+              shell loggingctl log --vpkg "$PACKAGE_ID" 2>&1
+          fi
+          if [[ -f "$RUNNER_TEMP/vvd-start.log" ]]; then
+            cat "$RUNNER_TEMP/vvd-start.log"
+          fi
+          if [[ -f "$RUNNER_TEMP/xvfb.log" ]]; then
+            cat "$RUNNER_TEMP/xvfb.log"
+          fi
+          diagnostics="ReactNativeFastImageVegaExample/artifacts/appium-regression"
+          for log in \
+            "$diagnostics/run.log" \
+            "$diagnostics/appium.log" \
+            "$diagnostics/image-server.log" \
+            "$diagnostics/device.log" \
+            "$diagnostics/session-failure.xml"; do
+            if [[ -f "$log" ]]; then
+              printf '\n===== %s =====\n' "$log"
+              tail -n 400 "$log"
+            fi
+          done
+
+          if command -v vega >/dev/null; then
+            vega virtual-device stop || true
+          fi
+          if [[ -f "$RUNNER_TEMP/xvfb.pid" ]]; then
+            kill "$(cat "$RUNNER_TEMP/xvfb.pid")" 2>/dev/null || true
+          fi
+          exit 0
