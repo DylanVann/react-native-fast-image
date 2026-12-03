@@ -4383,8 +4383,10 @@ async function iosPods(app: App) {
     if (!outdated) return true
     say(`pod install (${app}: ${outdated})`)
     const log = path.join(OUT, `pods-${app}.log`)
+    // A few minutes with nothing downloaded yet (CI without its caches), and
+    // over 10 on a slow runner: React Native's prebuilt tarballs are large.
     const podInstall = (cmd: string, args: string[]) =>
-        run(cmd, args, { cwd: path.join(dir, 'ios'), log, timeout: 600 })
+        run(cmd, args, { cwd: path.join(dir, 'ios'), log, timeout: 1200 })
     // The Expo example has no Gemfile: the installed CocoaPods, as Expo
     // uses.
     const ok =
