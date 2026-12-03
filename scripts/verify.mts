@@ -482,6 +482,29 @@ function run(
     })
 }
 
+// A Gradle command, run once more when it failed for a dependency it couldn't
+// download: a repository can refuse a CI runner's shared IP address for a
+// while (HTTP 429), which Gradle reports as an error or as the dependency not
+// being found. With --refresh-dependencies, so the second run asks the
+// repositories again instead of using what the first one recorded.
+const GRADLE_DOWNLOAD_FAILED =
+    /Could not (GET|HEAD) '|Could not (resolve|find|download) [\w.-]+:[\w.-]+|was not found in any of the following sources|Received status code \d+ from server/
+async function gradle(
+    args: string[],
+    options: StartOptions & { timeout: number },
+): Promise<RunResult> {
+    const result = await run('./gradlew', args, options)
+    if (result.ok || result.timedOut) return result
+    if (!GRADLE_DOWNLOAD_FAILED.test(fs.readFileSync(options.log, 'utf8')))
+        return result
+    fs.appendFileSync(
+        options.log,
+        '\nverify: a dependency download failed, running Gradle once more in 30 s\n',
+    )
+    await sleep(30_000)
+    return run('./gradlew', [...args, '--refresh-dependencies'], options)
+}
+
 function portInUse(port: number) {
     return !!capture('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'])
 }
@@ -4925,8 +4948,7 @@ async function buildAndroid(app: App) {
         'ro.product.cpu.abi',
     ])?.trim()
     const buildStart = Date.now()
-    const result = await run(
-        './gradlew',
+    const result = await gradle(
         [
             `app:assemble${CONFIGURATION}`,
             ...(abi ? [`-PreactNativeArchitectures=${abi}`] : []),
@@ -5034,8 +5056,7 @@ async function buildAndroid(app: App) {
 // main example's Gradle project, which has just built the library.
 async function androidUnitTests(dir: string) {
     const log = path.join(OUT, 'android-unit-tests.log')
-    const result = await run(
-        './gradlew',
+    const result = await gradle(
         [':react-native-fast-image:testDebugUnitTest', '--console=plain', '-q'],
         { cwd: path.join(dir, 'android'), log, timeout: 600 },
     )
