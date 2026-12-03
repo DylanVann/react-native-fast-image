@@ -94,4 +94,28 @@ if (file('src/test').exists()) {
         testImplementation 'junit:junit:4.13.2'
         testImplementation 'org.robolectric:robolectric:4.15.1'
     }
+    // Android's classes for the tests' SDKs (robolectric.properties, and a
+    // test's own @Config), the jars Robolectric 4.15.1 asks for. Gradle
+    // downloads them, into its own cache and with its retries: Robolectric
+    // would fetch them itself when the tests start, once, straight from Maven
+    // Central. A test on another SDK needs its jar added here. A
+    // configuration each: one would keep only the newest version.
+    def robolectricAndroid = [
+        '15-robolectric-12650502-i7',
+        '8.1.0-robolectric-4611349-i7',
+    ].collect { version ->
+        configurations.detachedConfiguration(
+            dependencies.create("org.robolectric:android-all-instrumented:$version")
+        ).setTransitive(false)
+    }
+    def robolectricJars = layout.buildDirectory.dir('robolectric')
+    def copyRobolectricJars = tasks.register('copyRobolectricJars', Sync) {
+        from robolectricAndroid
+        into robolectricJars
+    }
+    tasks.withType(Test).configureEach {
+        dependsOn copyRobolectricJars
+        systemProperty 'robolectric.offline', 'true'
+        systemProperty 'robolectric.dependency.dir', robolectricJars.get().asFile.path
+    }
 }
