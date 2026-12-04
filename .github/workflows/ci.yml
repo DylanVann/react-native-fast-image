@@ -29,6 +29,7 @@ jobs:
       - run: bun run format:check
       - run: bun run typecheck
       - run: bun run build:package
+      - run: node scripts/verify-npm-package.js
       - run: bun run test
       # The example apps, as verify.mts's JS checks do (e2e.yml runs it with
       # --no-js): their screens and the shared regression cases, and the
@@ -88,6 +89,7 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run build:package
+      - run: node scripts/verify-npm-package.js
       # Bumps the version, publishes to npm, and pushes the release commit and
       # tag (release.config.mjs).
       - run: bun run release

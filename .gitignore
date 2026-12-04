@@ -63,3 +63,6 @@ recordings/
 
 # scripts/verify.mts's references for a phone (ANDROID_SERIAL)
 /screenshots/*-android-*/
+
+.artifacts/
+CMakeUserPresets.json

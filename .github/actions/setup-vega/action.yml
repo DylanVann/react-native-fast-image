@@ -1,0 +1,88 @@
+name: Set up Vega SDK
+description: Install the pinned Vega SDK and optionally prepare a VVD runner
+
+inputs:
+  with-vvd:
+    description: Install VVD dependencies and configure KVM
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Reclaim runner disk space
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        sudo rm -rf \
+          /usr/local/lib/android \
+          /usr/share/dotnet \
+          /usr/share/swift \
+          /opt/ghc \
+          /usr/local/.ghcup \
+          /opt/hostedtoolcache/CodeQL
+        docker system prune --all --force --volumes || true
+        sudo apt-get clean
+
+    - name: Install host dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        sudo apt-get update
+        packages=(libtinfo5 zstd)
+        if [[ "${{ inputs.with-vvd }}" == "true" ]]; then
+          packages+=(acl cpu-checker libglu1-mesa libpulse0 xvfb)
+        fi
+        sudo apt-get install --yes "${packages[@]}"
+
+    - name: Install pinned Vega SDK
+      shell: bash
+      env:
+        INSTALLER_URL: https://sdk-installer.vega.labcollab.net/get_vvm.sh
+        INSTALLER_SHA256: 817e9d4d6fcee9a48abd9cb292eb5844299b41f8759134b8e64dea69a929186c
+        SDK_VERSION: 0.24.12112
+      run: |
+        set -euo pipefail
+
+        installer="$RUNNER_TEMP/install-vega-sdk.sh"
+        curl -fsSL "$INSTALLER_URL" -o "$installer"
+        echo "$INSTALLER_SHA256  $installer" | sha256sum --check
+
+        # The installer selects the SDK artifact for the runner platform. Keep
+        # the installer content and SDK version pinned for reproducible builds.
+        VEGA_SDK_VERSION="$SDK_VERSION" \
+          NONINTERACTIVE=true \
+          bash "$installer"
+
+        echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+        version_output="$("$HOME/vega/bin/vega" -v)"
+        echo "$version_output"
+        active_sdk_version="$(
+          awk -F': ' '/Active SDK Version/ { print $2; exit }' \
+            <<< "$version_output"
+        )"
+        test "$active_sdk_version" = "$SDK_VERSION"
+        if [[ "${{ inputs.with-vvd }}" == "true" ]]; then
+          echo "VVD_ROOT=$HOME/vega/sdk/vega-sdk/main/$SDK_VERSION/vvd" \
+            >> "$GITHUB_ENV"
+        fi
+
+    - name: Configure KVM
+      if: inputs.with-vvd == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        lscpu
+        free -h
+        ls -l /dev/kvm
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+          sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+        test -r /dev/kvm
+        test -w /dev/kvm
+        kvm-ok

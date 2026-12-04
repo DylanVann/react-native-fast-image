@@ -1,0 +1,8 @@
+FASTIMAGE_@FASTIMAGE_MAJOR_VERSION@ {
+  global:
+    ApmfGetDsoObject2;
+    TheseAreNotTheDroids;
+    autoLinkKeplerTurboModulesV1;
+  local:
+    *;
+};

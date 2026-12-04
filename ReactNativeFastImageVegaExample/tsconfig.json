@@ -1,0 +1,6 @@
+{
+    "extends": "@react-native/typescript-config",
+    "compilerOptions": {
+        "types": ["@amazon-devices/react-native-kepler"]
+    }
+}
