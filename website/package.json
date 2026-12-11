@@ -19,7 +19,7 @@
     "scripts": {
         "generate": "node scripts/generate.mts",
         "check": "node scripts/generate.mts --check",
-        "dev": "node scripts/generate.mts && astro dev",
+        "dev": "node scripts/generate.mts --dev && astro dev",
         "build": "node scripts/generate.mts && astro build",
         "preview": "astro preview"
     }

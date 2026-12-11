@@ -3,7 +3,8 @@
 // website's pages: the README
 // as the main page and each docs/*.md as a page of its own. Checks that links to
 // the README's headings still exist. With --check, fails if the README is out of
-// date instead of writing it.
+// date instead of writing it. With --dev (the dev server), links to drafts go
+// to their pages.
 import {
     copyFileSync,
     mkdirSync,
@@ -537,12 +538,29 @@ for (const [file, content] of Object.entries(generated)) {
     }
 }
 
+// A doc's YAML frontmatter, which its page doesn't keep (pages get their own,
+// below). A doc with `draft: true` in it is a draft, and so is its page:
+// Starlight shows a draft with the dev server and leaves it out of the build
+// (the sidebar and the search too).
+const FRONTMATTER = /^---\n([\s\S]*?)\n---\n+/
+const isDraft = (file: string) =>
+    /^draft: *true *$/m.test(
+        readFileSync(`${root}${file}`, 'utf8').match(FRONTMATTER)?.[1] ?? '',
+    )
+
 const docs = readdirSync(`${root}docs`)
     .filter((f) => f.endsWith('.md'))
     .map((f) => `docs/${f}`)
+const drafts = new Set(docs.filter(isDraft))
 const sources = new Map([
     ['README.md', updatedReadme],
-    ...docs.map((f) => [f, readFileSync(`${root}${f}`, 'utf8')] as const),
+    ...docs.map(
+        (f) =>
+            [
+                f,
+                readFileSync(`${root}${f}`, 'utf8').replace(FRONTMATTER, ''),
+            ] as const,
+    ),
 ])
 
 // Each page's anchors, as GitHub (and the website) make them.
@@ -622,7 +640,9 @@ function rewriteLinks(markdown: string, file: string) {
                 )
                 return `${start}${toRoot}${resolved}${anchor}`
             }
-            if (page === undefined)
+            // A draft has no page in the build, so links to it go to GitHub
+            // too, except with the dev server.
+            if (page === undefined || (drafts.has(resolved) && !dev))
                 return `${start}${GITHUB}${resolved}${anchor}`
             return `${start}${toRoot}${page ? `${page}/` : ''}${anchor}`
         },
@@ -630,6 +650,7 @@ function rewriteLinks(markdown: string, file: string) {
 }
 
 const GITHUB = 'https://github.com/DylanVann/react-native-fast-image/blob/main/'
+const dev = process.argv.includes('--dev')
 
 // A Markdown file's relative links, made absolute links to GitHub. `file` is
 // its path in the repo.
@@ -715,7 +736,10 @@ for (const file of docs) {
     const markdown = sources.get(file)!
     write(
         pageOf(file)!,
-        frontmatter({ title: titleOf(file) }) +
+        frontmatter({
+            title: titleOf(file),
+            ...(drafts.has(file) && { draft: true }),
+        }) +
             withVideos(
                 rewriteLinks(
                     withCharts(markdown.replace(/^# .*\n+/m, '')),
