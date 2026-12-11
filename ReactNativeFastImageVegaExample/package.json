@@ -1,0 +1,47 @@
+{
+    "name": "@amazon-devices/react-native-fast-image-vega-example",
+    "version": "0.1.0",
+    "private": true,
+    "scripts": {
+        "clean": "node scripts/clean.js",
+        "start": "react-native start",
+        "prepare:fast-image": "node scripts/prepare-fast-image-package.js",
+        "verify:fast-image": "node scripts/verify-fast-image-install.js",
+        "build:release:x86_64": "node scripts/build-vega.js Release x86_64",
+        "build:release:aarch64": "node scripts/build-vega.js Release aarch64",
+        "build:package:x86_64": "npm run prepare:fast-image && npm run build:release:x86_64",
+        "build:package:aarch64": "npm run prepare:fast-image && npm run build:release:aarch64",
+        "test:appium": "python3 scripts/appium-regression.py --skip-golden",
+        "test:appium:x86_64": "python3 scripts/appium-regression.py --target x86_64 --skip-golden",
+        "test:appium:visual": "python3 scripts/appium-regression.py --runs 1",
+        "verify:e2e:aarch64": "npm run build:package:aarch64 && npm run test:appium",
+        "verify:e2e:x86_64": "npm run build:package:x86_64 && npm run test:appium:x86_64",
+        "verify:visual": "npm run build:package:aarch64 && npm run test:appium:visual",
+        "update:golden": "python3 scripts/appium-regression.py --update-golden --runs 1"
+    },
+    "dependencies": {
+        "@amazon-devices/react-native-kepler": "~4.0.0",
+        "react": "19.2.0",
+        "react-native": "0.83.0"
+    },
+    "engines": {
+        "node": ">=22.14"
+    },
+    "devDependencies": {
+        "@amazon-devices/kepler-cli-platform": "0.22.13-rn-83.3",
+        "@react-native-community/cli": "20.0.0",
+        "@react-native/babel-preset": "0.83.0",
+        "@react-native/metro-config": "0.83.0",
+        "@react-native/typescript-config": "0.83.0",
+        "@types/react": "^19.2.0",
+        "odiff-bin": "^4.5.0",
+        "typescript": "5.8.3"
+    },
+    "kepler": {
+        "projectType": "application",
+        "appName": "ReactNativeFastImageVegaExample",
+        "targets": [
+            "tv"
+        ]
+    }
+}
