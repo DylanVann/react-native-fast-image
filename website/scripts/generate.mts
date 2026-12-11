@@ -1,9 +1,10 @@
 // Writes the docs generated from the doc comments in src/: the README's props
 // sections (between its api:props and api:background-props markers), and the
 // website's pages: the README
-// as the main page and each docs/*.md as a page of its own (except drafts).
-// Checks that links to the README's headings still exist. With --check, fails if the README is out of
-// date instead of writing it.
+// as the main page and each docs/*.md as a page of its own. Checks that links to
+// the README's headings still exist. With --check, fails if the README is out of
+// date instead of writing it. With --dev (the dev server), links to drafts go
+// to their pages.
 import {
     copyFileSync,
     mkdirSync,
@@ -538,8 +539,9 @@ for (const [file, content] of Object.entries(generated)) {
 }
 
 // A doc's YAML frontmatter, which its page doesn't keep (pages get their own,
-// below). A doc with `draft: true` in it is a draft: it isn't on the website,
-// and links to it go to GitHub.
+// below). A doc with `draft: true` in it is a draft, and so is its page:
+// Starlight shows a draft with the dev server and leaves it out of the build
+// (the sidebar and the search too).
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n+/
 const isDraft = (file: string) =>
     /^draft: *true *$/m.test(
@@ -549,7 +551,7 @@ const isDraft = (file: string) =>
 const docs = readdirSync(`${root}docs`)
     .filter((f) => f.endsWith('.md'))
     .map((f) => `docs/${f}`)
-    .filter((f) => !isDraft(f))
+const drafts = new Set(docs.filter(isDraft))
 const sources = new Map([
     ['README.md', updatedReadme],
     ...docs.map(
@@ -625,13 +627,8 @@ function rewriteLinks(markdown: string, file: string) {
             const page = pageOf(resolved)
             // Markdown files in docs/ that aren't pages (docs/issues/, the issues
             // found in other image libraries) are copied to the website's
-            // public/ as plain Markdown, with their links to GitHub. Not
-            // drafts, which are linked on GitHub like the repo's other files.
-            if (
-                page === undefined &&
-                /^docs\/.*\.md$/.test(resolved) &&
-                !isDraft(resolved)
-            ) {
+            // public/ as plain Markdown, with their links to GitHub.
+            if (page === undefined && /^docs\/.*\.md$/.test(resolved)) {
                 const copy = `${root}website/public/${resolved}`
                 mkdirSync(posix.dirname(copy), { recursive: true })
                 writeFileSync(
@@ -643,7 +640,9 @@ function rewriteLinks(markdown: string, file: string) {
                 )
                 return `${start}${toRoot}${resolved}${anchor}`
             }
-            if (page === undefined)
+            // A draft has no page in the build, so links to it go to GitHub
+            // too, except with the dev server.
+            if (page === undefined || (drafts.has(resolved) && !dev))
                 return `${start}${GITHUB}${resolved}${anchor}`
             return `${start}${toRoot}${page ? `${page}/` : ''}${anchor}`
         },
@@ -651,6 +650,7 @@ function rewriteLinks(markdown: string, file: string) {
 }
 
 const GITHUB = 'https://github.com/DylanVann/react-native-fast-image/blob/main/'
+const dev = process.argv.includes('--dev')
 
 // A Markdown file's relative links, made absolute links to GitHub. `file` is
 // its path in the repo.
@@ -736,7 +736,10 @@ for (const file of docs) {
     const markdown = sources.get(file)!
     write(
         pageOf(file)!,
-        frontmatter({ title: titleOf(file) }) +
+        frontmatter({
+            title: titleOf(file),
+            ...(drafts.has(file) && { draft: true }),
+        }) +
             withVideos(
                 rewriteLinks(
                     withCharts(markdown.replace(/^# .*\n+/m, '')),
