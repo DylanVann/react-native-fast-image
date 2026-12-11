@@ -1,8 +1,8 @@
 // Writes the docs generated from the doc comments in src/: the README's props
 // sections (between its api:props and api:background-props markers), and the
 // website's pages: the README
-// as the main page and each docs/*.md as a page of its own. Checks that links to
-// the README's headings still exist. With --check, fails if the README is out of
+// as the main page and each docs/*.md as a page of its own (except drafts).
+// Checks that links to the README's headings still exist. With --check, fails if the README is out of
 // date instead of writing it.
 import {
     copyFileSync,
@@ -537,12 +537,28 @@ for (const [file, content] of Object.entries(generated)) {
     }
 }
 
+// A doc's YAML frontmatter, which its page doesn't keep (pages get their own,
+// below). A doc with `draft: true` in it is a draft: it isn't on the website,
+// and links to it go to GitHub.
+const FRONTMATTER = /^---\n([\s\S]*?)\n---\n+/
+const isDraft = (file: string) =>
+    /^draft: *true *$/m.test(
+        readFileSync(`${root}${file}`, 'utf8').match(FRONTMATTER)?.[1] ?? '',
+    )
+
 const docs = readdirSync(`${root}docs`)
     .filter((f) => f.endsWith('.md'))
     .map((f) => `docs/${f}`)
+    .filter((f) => !isDraft(f))
 const sources = new Map([
     ['README.md', updatedReadme],
-    ...docs.map((f) => [f, readFileSync(`${root}${f}`, 'utf8')] as const),
+    ...docs.map(
+        (f) =>
+            [
+                f,
+                readFileSync(`${root}${f}`, 'utf8').replace(FRONTMATTER, ''),
+            ] as const,
+    ),
 ])
 
 // Each page's anchors, as GitHub (and the website) make them.
@@ -609,8 +625,13 @@ function rewriteLinks(markdown: string, file: string) {
             const page = pageOf(resolved)
             // Markdown files in docs/ that aren't pages (docs/issues/, the issues
             // found in other image libraries) are copied to the website's
-            // public/ as plain Markdown, with their links to GitHub.
-            if (page === undefined && /^docs\/.*\.md$/.test(resolved)) {
+            // public/ as plain Markdown, with their links to GitHub. Not
+            // drafts, which are linked on GitHub like the repo's other files.
+            if (
+                page === undefined &&
+                /^docs\/.*\.md$/.test(resolved) &&
+                !isDraft(resolved)
+            ) {
                 const copy = `${root}website/public/${resolved}`
                 mkdirSync(posix.dirname(copy), { recursive: true })
                 writeFileSync(
