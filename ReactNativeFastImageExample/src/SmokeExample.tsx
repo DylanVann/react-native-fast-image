@@ -661,12 +661,16 @@ function SizesChangeCase() {
     const [loads, setLoads] = useState(0)
     const [ends, setEnds] = useState(0)
     const [timedOut, setTimedOut] = useState(false)
-    const sized = (size: number) => ({
-        uri: imageUrl(`sized-${size}.png?smoke-sizes-change=${RUN}`),
+    const sized = (size: number, query = '') => ({
+        uri: imageUrl(`sized-${size}.png?smoke-sizes-change=${RUN}${query}`),
         width: size,
         height: size,
     })
     const first = [sized(100), sized(300)]
+    // Chrome requests the largest size only when the image is removed (it
+    // picks a size again then), as the next group starts: the request isn't
+    // counted (uncounted, see verify.mts), since either group can get it.
+    const larger = sized(900, '&uncounted')
     useEffect(() => {
         if (loads < 1 || changed) return
         const timer = setTimeout(() => setChanged(true), 300)
@@ -687,7 +691,7 @@ function SizesChangeCase() {
         <View style={styles.row}>
             <FastImage
                 style={styles.image}
-                source={changed ? [...first, sized(900)] : first}
+                source={changed ? [...first, larger] : first}
                 onLoad={() => setLoads((n) => n + 1)}
                 onLoadEnd={() => setEnds((n) => n + 1)}
             />
